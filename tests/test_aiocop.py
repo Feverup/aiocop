@@ -823,6 +823,31 @@ class TestCPUBlockingDetection:
 
 
 # =============================================================================
+# Timer Callback Tests
+# =============================================================================
+
+
+class TestTimerCallbacks:
+    """Test that a blocking timer callback is reported once."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("method", ["call_later", "call_at"])
+    async def test_blocking_timer_callback_is_reported_once(self, setup_aiocop, captured_events, method) -> None:
+        """A timer callback that blocks on IO should not add a second, cpu_blocking event."""
+        aiocop.activate()
+
+        loop = asyncio.get_running_loop()
+        when = loop.time() + 0.01 if method == "call_at" else 0.01
+        getattr(loop, method)(when, time.sleep, 0.03)
+        await asyncio.sleep(0.1)
+
+        aiocop.deactivate()
+
+        slow_events = [e for e in captured_events if e.exceeded_threshold]
+        assert [e.reason for e in slow_events] == ["io_blocking"]
+
+
+# =============================================================================
 # Core Function Tests
 # =============================================================================
 

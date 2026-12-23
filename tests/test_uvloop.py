@@ -89,6 +89,30 @@ class TestUvloopWithRun:
         loop_type = run_with_uvloop(check_loop())
         assert loop_type == "Loop", f"Expected uvloop.Loop, got {loop_type}"
 
+    @pytest.mark.parametrize("method", ["call_later", "call_at"])
+    def test_blocking_timer_callback_is_reported_once(self, reset_aiocop_state, method):
+        """A timer callback that blocks on IO should not add a second, cpu_blocking event."""
+        captured_events: list[SlowTaskEvent] = []
+
+        async def main():
+            aiocop.patch_audit_functions()
+            aiocop.start_blocking_io_detection(trace_depth=10)
+            aiocop.detect_slow_tasks(threshold_ms=10)
+            aiocop.register_slow_task_callback(captured_events.append)
+            aiocop.activate()
+
+            loop = asyncio.get_running_loop()
+            when = loop.time() + 0.01 if method == "call_at" else 0.01
+            getattr(loop, method)(when, time.sleep, 0.03)
+            await asyncio.sleep(0.1)
+
+            aiocop.deactivate()
+
+        run_with_uvloop(main())
+
+        slow_events = [e for e in captured_events if e.exceeded_threshold]
+        assert [e.reason for e in slow_events] == ["io_blocking"]
+
     def test_detects_blocking_io_with_uvloop_run(self, reset_aiocop_state):
         """Test blocking IO detection using uvloop.run()."""
         captured_events: list[SlowTaskEvent] = []

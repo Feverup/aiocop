@@ -170,7 +170,13 @@ def _make_monitored_callback(callback: Callable[..., Any], args: tuple[Any, ...]
 
     The wrapper is called with no arguments - the original args are captured
     in the closure and passed to the callback.
+
+    A callback that is already monitored is returned as is. asyncio's call_later
+    goes through the patched call_at, and uvloop's call_at through the patched
+    call_later, so a timer callback gets here twice.
     """
+    if getattr(callback, "_aiocop_monitored", False) is True:
+        return callback
 
     def monitored_wrapper() -> Any:
         if not is_monitoring_active():
@@ -261,6 +267,7 @@ def _make_monitored_callback(callback: Callable[..., Any], args: tuple[Any, ...]
 
         return return_value
 
+    monitored_wrapper._aiocop_monitored = True  # type: ignore[attr-defined]
     return monitored_wrapper
 
 
