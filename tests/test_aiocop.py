@@ -1,6 +1,8 @@
 """Tests for aiocop package."""
 
 import asyncio
+import os
+import shutil
 import sys
 import tempfile
 import time
@@ -928,6 +930,40 @@ class TestSetupIdempotency:
 
         assert aiocop.get_slow_task_threshold_ms() == before_threshold
         assert "detect_slow_tasks called more than once" in caplog.text
+
+
+# =============================================================================
+# Patched os Functions Capability Tests
+# =============================================================================
+
+
+class TestPatchedOsCapabilities:
+    """Test that patched os functions keep their membership in the os.supports_* sets."""
+
+    @pytest.mark.parametrize(
+        "set_name", ["supports_dir_fd", "supports_effective_ids", "supports_fd", "supports_follow_symlinks"]
+    )
+    def test_patched_functions_stay_in_supports_sets(self, setup_aiocop, set_name) -> None:
+        supported = getattr(os, set_name)
+        patched_os_functions = [
+            getattr(os, path.removeprefix("os."))
+            for path in aiocop.get_patched_functions()
+            if path.startswith("os.") and path.count(".") == 1
+        ]
+
+        for func in patched_os_functions:
+            assert (func in supported) is (func.__wrapped__ in supported), func.__name__
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="creating symlinks needs extra privileges on Windows")
+    def test_copy2_copies_symlink_without_following_it(self, setup_aiocop, tmp_path) -> None:
+        """shutil looks os.stat up in os.supports_follow_symlinks before copying a symlink's metadata."""
+        (tmp_path / "target").write_text("data")
+        link = tmp_path / "link"
+        link.symlink_to("target")
+
+        shutil.copy2(link, tmp_path / "copy", follow_symlinks=False)
+
+        assert os.readlink(tmp_path / "copy") == "target"
 
 
 # =============================================================================

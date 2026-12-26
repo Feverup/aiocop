@@ -2,6 +2,7 @@
 
 import importlib
 import logging
+import os
 import sys
 from functools import wraps
 from typing import Any
@@ -80,6 +81,19 @@ def _get_target(path: str) -> tuple[Any | None, str | None]:
     return obj, parts[-1]
 
 
+def _preserve_os_capabilities(original: Any, patched: Any) -> None:
+    """
+    Add a patched function to every os.supports_* set that contains the original.
+
+    The stdlib checks these sets by function identity (e.g. ``os.stat in
+    os.supports_follow_symlinks``), so without this it treats the patched function
+    as lacking those features, and shutil.copy2(..., follow_symlinks=False) crashes.
+    """
+    for supported in (os.supports_dir_fd, os.supports_effective_ids, os.supports_fd, os.supports_follow_symlinks):
+        if original in supported:
+            supported.add(patched)
+
+
 def patch_audit_functions() -> None:
     """
     Patch Python stdlib functions to emit audit events for blocking IO detection.
@@ -128,6 +142,7 @@ def patch_audit_functions() -> None:
 
         patched_func = create_wrapper(original_func, func_path)
         setattr(parent, method_name, patched_func)
+        _preserve_os_capabilities(original_func, patched_func)
 
         patched_functions.append(func_path)
 
